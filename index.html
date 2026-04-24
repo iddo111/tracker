@@ -1,0 +1,644 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0f1117" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Tracker" />
+  <title>Item Tracker</title>
+  <link rel="manifest" href="manifest.json" />
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --bg:        #0f1117;
+      --surface:   #1a1d27;
+      --surface2:  #232636;
+      --border:    rgba(255,255,255,.08);
+      --text:      #e8eaf0;
+      --muted:     #7b7f95;
+      --danger:    #ff5370;
+      --ok:        #6ab04c;
+      --radius:    18px;
+      --radius-sm: 12px;
+      --safe-b: env(safe-area-inset-bottom, 0px);
+      --safe-t: env(safe-area-inset-top, 0px);
+    }
+    html { height: 100%; }
+    body {
+      font-family: -apple-system, 'Segoe UI', system-ui, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100%;
+      padding-bottom: calc(24px + var(--safe-b));
+      -webkit-tap-highlight-color: transparent;
+      overscroll-behavior: none;
+    }
+
+    /* Header */
+    .app-header {
+      position: sticky; top: 0; z-index: 50;
+      background: rgba(15,17,23,.92);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border-bottom: 1px solid var(--border);
+      padding: 14px 18px 12px;
+      padding-top: max(14px, var(--safe-t));
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 10px;
+    }
+    .app-header h1 {
+      font-size: 1.1rem; font-weight: 700; letter-spacing: -.2px;
+    }
+    .app-header h1 .date {
+      display: block; font-size: .72rem; font-weight: 400;
+      color: var(--muted); margin-top: 2px;
+    }
+    .header-actions { display: flex; gap: 8px; }
+    .icon-btn {
+      min-width: 48px; height: 48px;
+      border-radius: 14px; border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      font-size: 1.1rem; font-weight: 600;
+      cursor: pointer;
+      display: flex; align-items: center; justify-content: center;
+      gap: 6px; padding: 0 12px;
+      transition: transform .1s, background .15s;
+    }
+    .icon-btn:active { transform: scale(.94); background: var(--surface2); }
+    .icon-btn.primary {
+      background: linear-gradient(135deg, #6c63ff, #a855f7);
+      border: none;
+      box-shadow: 0 3px 12px rgba(108,99,255,.35);
+    }
+
+    /* Cards grid */
+    .cards {
+      padding: 14px 12px 8px;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px 12px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      position: relative;
+      overflow: hidden;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    .card::before {
+      content: '';
+      position: absolute; top: 0; left: 0; right: 0;
+      height: 3px;
+      background: var(--accent, #6c63ff);
+    }
+    .card::after {
+      content: '';
+      position: absolute;
+      top: -30px; right: -30px;
+      width: 100px; height: 100px;
+      border-radius: 50%;
+      background: var(--accent, #6c63ff);
+      opacity: .08;
+      pointer-events: none;
+    }
+    .card-head {
+      display: flex; align-items: center; gap: 10px;
+    }
+    .card-icon {
+      font-size: 2rem; line-height: 1;
+      filter: drop-shadow(0 2px 4px rgba(0,0,0,.4));
+    }
+    .card-name {
+      font-size: .82rem; font-weight: 700;
+      text-transform: uppercase; letter-spacing: .6px;
+      color: var(--accent, #6c63ff);
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+      flex: 1;
+    }
+
+    .card-counts {
+      display: flex; gap: 8px;
+    }
+    .count-box {
+      flex: 1;
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 8px 6px;
+      text-align: center;
+    }
+    .count-box .label {
+      display: block;
+      font-size: .62rem; font-weight: 700;
+      color: var(--muted);
+      text-transform: uppercase; letter-spacing: .6px;
+      margin-bottom: 2px;
+    }
+    .count-box .val {
+      font-size: 1.25rem; font-weight: 700;
+      color: var(--text);
+      line-height: 1.1;
+    }
+    .count-box.today .val { color: var(--accent, #6c63ff); }
+
+    .card-actions {
+      display: flex; gap: 8px;
+    }
+    .btn-plus, .btn-minus {
+      border: none;
+      border-radius: var(--radius-sm);
+      font-size: 1.5rem; font-weight: 700;
+      line-height: 1;
+      cursor: pointer;
+      min-height: 56px;
+      transition: transform .08s, opacity .15s;
+    }
+    .btn-plus {
+      flex: 2;
+      background: var(--accent, #6c63ff);
+      color: #fff;
+      box-shadow: 0 2px 8px rgba(0,0,0,.25);
+    }
+    .btn-minus {
+      flex: 1;
+      background: var(--surface2);
+      color: var(--muted);
+      border: 1px solid var(--border);
+    }
+    .btn-plus:active  { transform: scale(.94); opacity: .85; }
+    .btn-minus:active { transform: scale(.94); background: var(--border); color: var(--text); }
+    .btn-plus.flash { animation: flash .35s ease; }
+    @keyframes flash {
+      0%   { box-shadow: 0 0 0 0 var(--accent, #6c63ff); }
+      50%  { box-shadow: 0 0 0 12px rgba(108,99,255,0); }
+      100% { box-shadow: 0 2px 8px rgba(0,0,0,.25); }
+    }
+
+    /* History view */
+    .view { display: none; padding: 14px 14px calc(30px + var(--safe-b)); }
+    .view.active { display: block; }
+    #viewCounter.active { display: block; padding: 0; }
+
+    .history-section { margin-bottom: 20px; }
+    .history-date {
+      font-size: .8rem; font-weight: 700;
+      color: var(--muted);
+      text-transform: uppercase; letter-spacing: .8px;
+      padding: 8px 4px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 8px;
+      position: sticky; top: 72px;
+      background: var(--bg);
+      z-index: 5;
+    }
+    .history-row {
+      display: flex; align-items: center;
+      gap: 12px;
+      padding: 12px 10px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      margin-bottom: 6px;
+    }
+    .history-row .h-emoji { font-size: 1.5rem; width: 32px; text-align: center; }
+    .history-row .h-name  { flex: 1; font-size: .92rem; font-weight: 600; }
+    .history-row .h-count {
+      font-size: 1.05rem; font-weight: 700;
+      background: var(--surface2);
+      padding: 4px 14px;
+      border-radius: 20px;
+      min-width: 48px; text-align: center;
+      color: var(--accent, #6c63ff);
+    }
+
+    .history-empty {
+      text-align: center;
+      padding: 60px 30px;
+      color: var(--muted);
+      font-size: .95rem;
+    }
+    .history-empty .icon { font-size: 3rem; margin-bottom: 14px; }
+
+    .history-totals {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px;
+      margin-bottom: 20px;
+    }
+    .history-totals h3 {
+      font-size: .78rem; font-weight: 700;
+      color: var(--muted);
+      text-transform: uppercase; letter-spacing: .8px;
+      margin-bottom: 10px;
+    }
+    .totals-row {
+      display: flex; align-items: center; gap: 10px;
+      padding: 6px 0;
+    }
+    .totals-row .h-emoji { font-size: 1.3rem; width: 28px; text-align: center; }
+    .totals-row .h-name  { flex: 1; font-size: .9rem; }
+    .totals-row .h-count {
+      font-weight: 700; color: var(--accent, #6c63ff);
+      font-size: 1rem;
+    }
+
+    /* Toast */
+    .toast {
+      position: fixed;
+      bottom: calc(24px + var(--safe-b));
+      left: 50%;
+      transform: translateX(-50%) translateY(30px);
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 12px 22px;
+      border-radius: 40px;
+      font-size: .88rem; font-weight: 600;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity .2s, transform .2s;
+      z-index: 200;
+      box-shadow: 0 6px 24px rgba(0,0,0,.5);
+      max-width: 88vw; text-align: center;
+    }
+    .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+    /* Danger confirm */
+    .modal-backdrop {
+      position: fixed; inset: 0; z-index: 100;
+      background: rgba(0,0,0,.6);
+      backdrop-filter: blur(4px);
+      -webkit-backdrop-filter: blur(4px);
+      opacity: 0; pointer-events: none;
+      transition: opacity .2s;
+    }
+    .modal-backdrop.visible { opacity: 1; pointer-events: all; }
+    .modal {
+      position: fixed;
+      left: 50%; top: 50%;
+      transform: translate(-50%, -45%);
+      z-index: 101;
+      width: min(320px, 88vw);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 22px;
+      opacity: 0; pointer-events: none;
+      transition: opacity .2s, transform .2s;
+    }
+    .modal.visible {
+      opacity: 1; pointer-events: all;
+      transform: translate(-50%, -50%);
+    }
+    .modal h3 { font-size: 1.05rem; margin-bottom: 8px; }
+    .modal p  { color: var(--muted); font-size: .9rem; margin-bottom: 18px; line-height: 1.5; }
+    .modal-actions { display: flex; gap: 10px; }
+    .modal-actions button {
+      flex: 1;
+      min-height: 48px;
+      border: none;
+      border-radius: var(--radius-sm);
+      font-size: .95rem; font-weight: 700;
+      cursor: pointer;
+    }
+    .btn-cancel { background: var(--surface2); color: var(--text); border: 1px solid var(--border) !important; }
+    .btn-confirm { background: var(--danger); color: #fff; }
+    .btn-confirm:active, .btn-cancel:active { opacity: .85; }
+
+    /* Animations */
+    @keyframes cardIn {
+      from { opacity: 0; transform: scale(.94) translateY(8px); }
+      to   { opacity: 1; transform: none; }
+    }
+    .card { animation: cardIn .22s ease both; }
+  </style>
+</head>
+<body>
+
+<header class="app-header">
+  <h1>Tracker <span class="date" id="todayLabel"></span></h1>
+  <div class="header-actions">
+    <a class="icon-btn primary" id="btnDetect" href="detector.html" title="Line Detector" aria-label="Detector" style="text-decoration:none;">📷</a>
+    <button class="icon-btn" id="btnUndo" title="Undo last" aria-label="Undo">↶</button>
+    <button class="icon-btn" id="btnHistory" title="History" aria-label="History">📊</button>
+    <button class="icon-btn" id="btnReset" title="Reset all" aria-label="Reset">⋯</button>
+  </div>
+</header>
+
+<main id="viewCounter" class="view active">
+  <div class="cards" id="cardsContainer"></div>
+</main>
+
+<main id="viewHistory" class="view">
+  <div id="historyContent"></div>
+</main>
+
+<div class="toast" id="toast"></div>
+
+<div class="modal-backdrop" id="modalBackdrop"></div>
+<div class="modal" id="modal">
+  <h3 id="modalTitle">Reset all data?</h3>
+  <p id="modalBody">This clears every count and all history. Cannot be undone.</p>
+  <div class="modal-actions">
+    <button class="btn-cancel" id="btnModalCancel">Cancel</button>
+    <button class="btn-confirm" id="btnModalConfirm">Reset</button>
+  </div>
+</div>
+
+<script>
+// ── Config ─────────────────────────────────────────────────────
+const STORAGE_KEY = 'itemTracker_v2';
+const ITEMS = [
+  { id:'cigarette', name:'Cigarette',     emoji:'🚬', accent:'#ff5370' },
+  { id:'nut',       name:'Guitar Nut',    emoji:'🎸', accent:'#f9ca24' },
+  { id:'bridge',    name:'Guitar Bridge', emoji:'🌉', accent:'#22d3ee' },
+  { id:'string',    name:'String',        emoji:'🎵', accent:'#6ab04c' },
+  { id:'pen',       name:'Pen',           emoji:'🖊️', accent:'#6c63ff' },
+  { id:'pencil',    name:'Pencil',        emoji:'✏️', accent:'#a855f7' },
+];
+
+// ── State ──────────────────────────────────────────────────────
+// state.totals[id]          = total count ever
+// state.daily[YYYY-MM-DD][id] = count that day
+// state.log                 = array of {ts, itemId, delta} for undo + history detail
+let state = loadState();
+let undoStack = []; // session-level redo? we use state.log for durable undo
+
+function loadState() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) return JSON.parse(raw);
+  } catch {}
+  return { totals: {}, daily: {}, log: [] };
+}
+function saveState() {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+}
+
+function todayKey(d = new Date()) {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+function prettyDate(key) {
+  const [y, m, d] = key.split('-').map(Number);
+  const dt = new Date(y, m - 1, d);
+  const today = todayKey();
+  const yest = todayKey(new Date(Date.now() - 86400000));
+  if (key === today) return 'Today';
+  if (key === yest)  return 'Yesterday';
+  return dt.toLocaleDateString(undefined, { weekday:'short', month:'short', day:'numeric' });
+}
+
+function getTodayCount(id)  { return (state.daily[todayKey()] || {})[id] || 0; }
+function getTotalCount(id)  { return state.totals[id] || 0; }
+
+function applyDelta(id, delta) {
+  const tk = todayKey();
+  if (!state.daily[tk]) state.daily[tk] = {};
+  const curToday = state.daily[tk][id] || 0;
+  const curTotal = state.totals[id] || 0;
+  const newToday = curToday + delta;
+  const newTotal = curTotal + delta;
+  // Allow negative going below zero? We cap at 0 for total; today can't go below 0 either.
+  if (newToday < 0 || newTotal < 0) return false;
+  state.daily[tk][id] = newToday;
+  state.totals[id]    = newTotal;
+  state.log.push({ ts: Date.now(), itemId: id, delta });
+  // Keep log bounded
+  if (state.log.length > 5000) state.log = state.log.slice(-5000);
+  saveState();
+  return true;
+}
+
+function undoLast() {
+  if (!state.log.length) return null;
+  const last = state.log[state.log.length - 1];
+  const tk = todayKey(new Date(last.ts));
+  if (state.daily[tk]) {
+    state.daily[tk][last.itemId] = (state.daily[tk][last.itemId] || 0) - last.delta;
+    if (state.daily[tk][last.itemId] <= 0) delete state.daily[tk][last.itemId];
+    if (!Object.keys(state.daily[tk]).length) delete state.daily[tk];
+  }
+  state.totals[last.itemId] = (state.totals[last.itemId] || 0) - last.delta;
+  if (state.totals[last.itemId] <= 0) delete state.totals[last.itemId];
+  state.log.pop();
+  saveState();
+  return last;
+}
+
+// ── Render: counter view ──────────────────────────────────────
+const $cards = document.getElementById('cardsContainer');
+const $today = document.getElementById('todayLabel');
+
+function renderDateLabel() {
+  const d = new Date();
+  $today.textContent = d.toLocaleDateString(undefined, { weekday:'long', month:'short', day:'numeric' });
+}
+
+function renderCards() {
+  $cards.innerHTML = '';
+  ITEMS.forEach(item => {
+    const today = getTodayCount(item.id);
+    const total = getTotalCount(item.id);
+    const card = document.createElement('div');
+    card.className = 'card';
+    card.style.setProperty('--accent', item.accent);
+    card.innerHTML = `
+      <div class="card-head">
+        <div class="card-icon">${item.emoji}</div>
+        <div class="card-name">${item.name}</div>
+      </div>
+      <div class="card-counts">
+        <div class="count-box today"><span class="label">Today</span><span class="val" data-today>${today}</span></div>
+        <div class="count-box"><span class="label">Total</span><span class="val" data-total>${total}</span></div>
+      </div>
+      <div class="card-actions">
+        <button class="btn-minus" data-act="minus" aria-label="Decrease ${item.name}">−</button>
+        <button class="btn-plus"  data-act="plus"  aria-label="Increase ${item.name}">+1</button>
+      </div>
+    `;
+    const plusBtn  = card.querySelector('[data-act="plus"]');
+    const minusBtn = card.querySelector('[data-act="minus"]');
+    const tEl = card.querySelector('[data-today]');
+    const totEl = card.querySelector('[data-total]');
+
+    plusBtn.addEventListener('click', () => {
+      if (applyDelta(item.id, +1)) {
+        tEl.textContent = getTodayCount(item.id);
+        totEl.textContent = getTotalCount(item.id);
+        plusBtn.classList.remove('flash');
+        void plusBtn.offsetWidth;
+        plusBtn.classList.add('flash');
+        vibrate(15);
+      }
+    });
+    minusBtn.addEventListener('click', () => {
+      if (applyDelta(item.id, -1)) {
+        tEl.textContent = getTodayCount(item.id);
+        totEl.textContent = getTotalCount(item.id);
+        vibrate(10);
+      } else {
+        showToast("Can't go below 0");
+      }
+    });
+    $cards.appendChild(card);
+  });
+}
+
+// ── Render: history view ──────────────────────────────────────
+const $history = document.getElementById('historyContent');
+function renderHistory() {
+  const dates = Object.keys(state.daily).sort().reverse();
+  if (!dates.length && !Object.keys(state.totals).length) {
+    $history.innerHTML = `
+      <div class="history-empty">
+        <div class="icon">📊</div>
+        <p>No history yet.<br>Start tapping +1 to track counts.</p>
+      </div>`;
+    return;
+  }
+  const itemById = Object.fromEntries(ITEMS.map(i => [i.id, i]));
+  let html = '';
+
+  // Totals summary
+  html += `<div class="history-totals"><h3>All-Time Totals</h3>`;
+  ITEMS.forEach(it => {
+    const total = getTotalCount(it.id);
+    if (total > 0) {
+      html += `<div class="totals-row" style="--accent:${it.accent}">
+        <span class="h-emoji">${it.emoji}</span>
+        <span class="h-name">${it.name}</span>
+        <span class="h-count">${total}</span>
+      </div>`;
+    }
+  });
+  html += `</div>`;
+
+  // Daily breakdown
+  dates.forEach(dateKey => {
+    const dayEntries = state.daily[dateKey];
+    const ids = Object.keys(dayEntries).filter(id => dayEntries[id] > 0 && itemById[id]);
+    if (!ids.length) return;
+    html += `<div class="history-section">
+      <div class="history-date">${prettyDate(dateKey)} · ${dateKey}</div>`;
+    ids
+      .sort((a,b) => dayEntries[b] - dayEntries[a])
+      .forEach(id => {
+        const it = itemById[id];
+        html += `<div class="history-row" style="--accent:${it.accent}">
+          <span class="h-emoji">${it.emoji}</span>
+          <span class="h-name">${it.name}</span>
+          <span class="h-count">${dayEntries[id]}</span>
+        </div>`;
+      });
+    html += `</div>`;
+  });
+
+  $history.innerHTML = html;
+}
+
+// ── View switcher ─────────────────────────────────────────────
+const $viewCounter = document.getElementById('viewCounter');
+const $viewHistory = document.getElementById('viewHistory');
+const $btnHistory  = document.getElementById('btnHistory');
+let onHistory = false;
+$btnHistory.addEventListener('click', () => {
+  onHistory = !onHistory;
+  if (onHistory) {
+    renderHistory();
+    $viewCounter.classList.remove('active');
+    $viewHistory.classList.add('active');
+    $btnHistory.textContent = '←';
+    $btnHistory.title = 'Back';
+  } else {
+    $viewHistory.classList.remove('active');
+    $viewCounter.classList.add('active');
+    $btnHistory.textContent = '📊';
+    $btnHistory.title = 'History';
+  }
+});
+
+// ── Undo ──────────────────────────────────────────────────────
+document.getElementById('btnUndo').addEventListener('click', () => {
+  const last = undoLast();
+  if (!last) { showToast('Nothing to undo'); return; }
+  const it = ITEMS.find(i => i.id === last.itemId);
+  const sign = last.delta > 0 ? '+' : '';
+  showToast(`Undid ${sign}${last.delta} ${it ? it.emoji + ' ' + it.name : last.itemId}`);
+  if (onHistory) renderHistory(); else renderCards();
+  vibrate(20);
+});
+
+// ── Reset ─────────────────────────────────────────────────────
+const $mb = document.getElementById('modalBackdrop');
+const $m  = document.getElementById('modal');
+document.getElementById('btnReset').addEventListener('click', () => {
+  $mb.classList.add('visible'); $m.classList.add('visible');
+});
+document.getElementById('btnModalCancel').addEventListener('click', closeModal);
+$mb.addEventListener('click', closeModal);
+function closeModal() { $mb.classList.remove('visible'); $m.classList.remove('visible'); }
+document.getElementById('btnModalConfirm').addEventListener('click', () => {
+  state = { totals: {}, daily: {}, log: [] };
+  saveState();
+  closeModal();
+  renderCards();
+  if (onHistory) renderHistory();
+  showToast('All data cleared');
+});
+
+// ── Utils ─────────────────────────────────────────────────────
+const $toast = document.getElementById('toast');
+let toastTimer = null;
+function showToast(msg) {
+  $toast.textContent = msg;
+  $toast.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => $toast.classList.remove('show'), 1800);
+}
+function vibrate(ms) { try { navigator.vibrate && navigator.vibrate(ms); } catch {} }
+
+// Keyboard shortcuts (desktop test)
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') { closeModal(); }
+  if (e.ctrlKey && e.key === 'z') { document.getElementById('btnUndo').click(); }
+});
+
+// Refresh date label at midnight rollover (poll every minute)
+let lastDate = todayKey();
+setInterval(() => {
+  const k = todayKey();
+  if (k !== lastDate) {
+    lastDate = k;
+    renderDateLabel();
+    renderCards(); // today counts reset to 0 for display
+  }
+}, 60000);
+
+// Service worker
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js').catch(() => {});
+  });
+}
+
+// Init
+renderDateLabel();
+renderCards();
+</script>
+</body>
+</html>

@@ -1,0 +1,927 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no" />
+  <meta name="theme-color" content="#000000" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Line Detector" />
+  <title>Elongated Object Detector</title>
+  <link rel="manifest" href="manifest.json" />
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --bg: #000;
+      --surface: rgba(20,20,28,.75);
+      --surface2: rgba(40,42,55,.9);
+      --border: rgba(255,255,255,.12);
+      --text: #fff;
+      --muted: #9aa0b4;
+      --accent: #6c63ff;
+      --accent2: #22d3ee;
+      --danger: #ff5370;
+      --ok: #6ab04c;
+      --safe-b: env(safe-area-inset-bottom, 0px);
+      --safe-t: env(safe-area-inset-top, 0px);
+    }
+    html, body { height: 100%; background: var(--bg); color: var(--text);
+      font-family: -apple-system, 'Segoe UI', system-ui, sans-serif;
+      -webkit-tap-highlight-color: transparent;
+      overscroll-behavior: none; overflow: hidden;
+    }
+    #stage {
+      position: fixed; inset: 0;
+      display: flex; align-items: center; justify-content: center;
+      background: #000;
+    }
+    #video, #overlay {
+      position: absolute; top: 0; left: 0;
+      width: 100%; height: 100%;
+      object-fit: cover;
+    }
+    #video { z-index: 1; }
+    #overlay { z-index: 2; pointer-events: none; }
+
+    /* Top bar */
+    .topbar {
+      position: fixed; top: 0; left: 0; right: 0; z-index: 10;
+      padding: max(10px, var(--safe-t)) 12px 10px;
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 8px;
+      background: linear-gradient(180deg, rgba(0,0,0,.6), rgba(0,0,0,0));
+    }
+    .badge {
+      background: var(--surface); border: 1px solid var(--border);
+      padding: 6px 12px; border-radius: 20px;
+      font-size: .78rem; font-weight: 600;
+      backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+      display: flex; align-items: center; gap: 6px;
+    }
+    .badge .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+    .badge.live .dot { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
+    .badge.loading .dot { background: #f9ca24; animation: pulse 1s infinite; }
+    @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.35} }
+
+    .icon-btn {
+      min-width: 44px; height: 44px;
+      background: var(--surface); border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 14px;
+      font-size: 1.1rem; font-weight: 600;
+      display: inline-flex; align-items: center; justify-content: center;
+      gap: 6px; padding: 0 12px;
+      backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+      cursor: pointer;
+      transition: transform .08s, background .15s;
+    }
+    .icon-btn:active { transform: scale(.94); background: var(--surface2); }
+
+    /* Count panel */
+    .info {
+      position: fixed;
+      top: calc(64px + var(--safe-t));
+      left: 12px; right: 12px;
+      z-index: 8;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+      padding: 10px 14px;
+      display: flex; flex-wrap: wrap; gap: 10px 16px;
+      font-size: .82rem;
+      opacity: .95;
+    }
+    .info .k { color: var(--muted); margin-right: 4px; }
+    .info .v { font-weight: 700; color: var(--text); }
+    .info .v.acc { color: var(--accent2); }
+
+    /* Bottom controls */
+    .controls {
+      position: fixed; left: 0; right: 0; bottom: 0; z-index: 10;
+      padding: 12px 12px calc(16px + var(--safe-b));
+      background: linear-gradient(0deg, rgba(0,0,0,.7), rgba(0,0,0,0));
+      display: flex; flex-direction: column; gap: 10px;
+    }
+    .modes {
+      display: flex; gap: 6px; justify-content: center;
+    }
+    .mode-btn {
+      flex: 1;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--muted);
+      padding: 10px 8px;
+      border-radius: 12px;
+      font-size: .78rem; font-weight: 600;
+      cursor: pointer;
+      backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+      transition: all .15s;
+      max-width: 140px;
+    }
+    .mode-btn.active {
+      background: linear-gradient(135deg, var(--accent), #a855f7);
+      color: #fff;
+      border-color: transparent;
+      box-shadow: 0 3px 12px rgba(108,99,255,.4);
+    }
+    .mode-btn:active { transform: scale(.96); }
+
+    .main-row { display: flex; gap: 10px; align-items: center; justify-content: center; }
+    .shutter {
+      width: 70px; height: 70px; border-radius: 50%;
+      background: #fff;
+      border: 4px solid rgba(255,255,255,.4);
+      cursor: pointer;
+      box-shadow: 0 0 0 2px rgba(255,255,255,.9) inset, 0 4px 16px rgba(0,0,0,.5);
+      transition: transform .1s;
+    }
+    .shutter:active { transform: scale(.9); }
+
+    /* Settings drawer */
+    .drawer {
+      position: fixed; left: 12px; right: 12px;
+      bottom: calc(180px + var(--safe-b));
+      z-index: 9;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+      padding: 14px;
+      display: none;
+      max-height: 50vh; overflow-y: auto;
+    }
+    .drawer.open { display: block; }
+    .drawer h4 { font-size: .8rem; color: var(--muted); margin-bottom: 8px;
+      text-transform: uppercase; letter-spacing: .8px; }
+    .slider-row { display: flex; align-items: center; gap: 10px; margin: 8px 0; }
+    .slider-row label { flex: 0 0 90px; font-size: .8rem; color: var(--muted); }
+    .slider-row input[type=range] { flex: 1; }
+    .slider-row .val { flex: 0 0 36px; text-align: right; font-size: .78rem;
+      color: var(--accent2); font-weight: 700; }
+
+    /* Error banner */
+    .err {
+      position: fixed; top: 50%; left: 12px; right: 12px;
+      transform: translateY(-50%);
+      z-index: 50;
+      background: var(--surface2);
+      border: 1px solid var(--danger);
+      border-radius: 14px;
+      padding: 18px;
+      text-align: center;
+      display: none;
+    }
+    .err.show { display: block; }
+    .err h3 { color: var(--danger); margin-bottom: 8px; font-size: 1rem; }
+    .err p { color: var(--muted); font-size: .88rem; line-height: 1.5; }
+    .err button { margin-top: 12px; }
+
+    /* Loading splash */
+    .splash {
+      position: fixed; inset: 0; z-index: 100;
+      background: #000;
+      display: flex; flex-direction: column;
+      align-items: center; justify-content: center;
+      gap: 16px;
+    }
+    .splash.hide { display: none; }
+    .spinner {
+      width: 56px; height: 56px;
+      border: 4px solid rgba(255,255,255,.15);
+      border-top-color: var(--accent);
+      border-radius: 50%;
+      animation: spin 1s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .splash p { color: var(--muted); font-size: .9rem; }
+    .splash .title { color: var(--text); font-size: 1.1rem; font-weight: 700; }
+
+    .flash-anim {
+      position: fixed; inset: 0; background: #fff;
+      z-index: 99; pointer-events: none;
+      opacity: 0;
+    }
+    .flash-anim.trigger { animation: camflash .28s ease; }
+    @keyframes camflash { 0%{opacity:0} 20%{opacity:.85} 100%{opacity:0} }
+  </style>
+</head>
+<body>
+
+<div id="splash" class="splash">
+  <div class="spinner"></div>
+  <div class="title">Loading Detector</div>
+  <p id="splashMsg">Fetching OpenCV.js (≈8 MB, first load only)…</p>
+</div>
+
+<div id="stage">
+  <video id="video" autoplay muted playsinline></video>
+  <canvas id="overlay"></canvas>
+</div>
+
+<div class="topbar">
+  <a href="index.html" class="icon-btn" title="Back">←</a>
+  <div style="display:flex; gap:6px; align-items:center;">
+    <div class="badge loading" id="statusBadge"><span class="dot"></span><span id="statusText">Init</span></div>
+    <div class="badge" id="fpsBadge"><span>FPS</span> <b id="fps">--</b></div>
+  </div>
+  <button class="icon-btn" id="btnSettings" title="Settings">⚙︎</button>
+</div>
+
+<div class="info" id="info">
+  <span><span class="k">Lines:</span><span class="v" id="cLines">0</span></span>
+  <span><span class="k">Strings:</span><span class="v acc" id="cStrings">0</span></span>
+  <span><span class="k">Nut:</span><span class="v acc" id="cNut">–</span></span>
+  <span><span class="k">Bridge:</span><span class="v acc" id="cBridge">–</span></span>
+</div>
+
+<div class="drawer" id="drawer">
+  <h4>Detection Parameters</h4>
+  <div class="slider-row">
+    <label>Canny lo</label>
+    <input type="range" id="sCannyLo" min="10" max="150" value="50" />
+    <span class="val" id="vCannyLo">50</span>
+  </div>
+  <div class="slider-row">
+    <label>Canny hi</label>
+    <input type="range" id="sCannyHi" min="50" max="300" value="150" />
+    <span class="val" id="vCannyHi">150</span>
+  </div>
+  <div class="slider-row">
+    <label>Hough thr</label>
+    <input type="range" id="sHough" min="20" max="200" value="60" />
+    <span class="val" id="vHough">60</span>
+  </div>
+  <div class="slider-row">
+    <label>Min length</label>
+    <input type="range" id="sMinLen" min="20" max="400" value="80" />
+    <span class="val" id="vMinLen">80</span>
+  </div>
+  <div class="slider-row">
+    <label>Max gap</label>
+    <input type="range" id="sMaxGap" min="1" max="60" value="12" />
+    <span class="val" id="vMaxGap">12</span>
+  </div>
+  <div class="slider-row">
+    <label>Proc scale</label>
+    <input type="range" id="sScale" min="240" max="720" step="40" value="480" />
+    <span class="val" id="vScale">480</span>
+  </div>
+</div>
+
+<div class="controls">
+  <div class="modes">
+    <button class="mode-btn active" data-mode="all">All Lines</button>
+    <button class="mode-btn" data-mode="pencil">Pencil-like</button>
+    <button class="mode-btn" data-mode="guitar">Guitar</button>
+  </div>
+  <div class="main-row">
+    <button class="icon-btn" id="btnTorch" title="Torch">🔦</button>
+    <button class="shutter" id="btnSnap" title="Snapshot"></button>
+    <button class="icon-btn" id="btnFlip" title="Flip camera">⟲</button>
+  </div>
+</div>
+
+<div class="err" id="err">
+  <h3 id="errTitle">Camera unavailable</h3>
+  <p id="errBody">Allow camera access and reload.</p>
+  <button class="icon-btn" onclick="location.reload()">Reload</button>
+</div>
+
+<div class="flash-anim" id="flashAnim"></div>
+
+<script>
+// ── Elements ──────────────────────────────────────────────────
+const video   = document.getElementById('video');
+const overlay = document.getElementById('overlay');
+const octx    = overlay.getContext('2d');
+const splash  = document.getElementById('splash');
+const splashMsg = document.getElementById('splashMsg');
+const statusBadge = document.getElementById('statusBadge');
+const statusText = document.getElementById('statusText');
+const fpsEl   = document.getElementById('fps');
+const cLines  = document.getElementById('cLines');
+const cStrings= document.getElementById('cStrings');
+const cNut    = document.getElementById('cNut');
+const cBridge = document.getElementById('cBridge');
+const errBox  = document.getElementById('err');
+const errTitle= document.getElementById('errTitle');
+const errBody = document.getElementById('errBody');
+const flashEl = document.getElementById('flashAnim');
+
+// Params
+const params = {
+  cannyLo: 50, cannyHi: 150,
+  houghThr: 60, minLen: 80, maxGap: 12,
+  procHeight: 480,
+  mode: 'all',
+  adaptive: true,          // auto-tune Canny from frame statistics
+  smoothAlpha: 0.35,       // EMA factor for endpoint smoothing (lower = smoother)
+  matchAngleTol: 10,       // deg, for matching track to detection
+  matchDistTol: 22,        // px, perpendicular distance in proc space
+  coastFrames: 18,         // keep a track alive this many frames without detection
+  minTrackHits: 2,         // must be seen at least N times to draw (anti-flicker)
+};
+const sliders = [
+  ['sCannyLo','vCannyLo','cannyLo'],
+  ['sCannyHi','vCannyHi','cannyHi'],
+  ['sHough','vHough','houghThr'],
+  ['sMinLen','vMinLen','minLen'],
+  ['sMaxGap','vMaxGap','maxGap'],
+  ['sScale','vScale','procHeight'],
+];
+sliders.forEach(([sid,vid,key]) => {
+  const s = document.getElementById(sid);
+  const v = document.getElementById(vid);
+  s.addEventListener('input', () => {
+    params[key] = +s.value;
+    v.textContent = s.value;
+  });
+});
+
+document.getElementById('btnSettings').addEventListener('click', () => {
+  document.getElementById('drawer').classList.toggle('open');
+});
+
+document.querySelectorAll('.mode-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.mode-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    params.mode = btn.dataset.mode;
+  });
+});
+
+// ── Camera ────────────────────────────────────────────────────
+let facing = 'environment';
+let stream = null;
+let track  = null;
+
+async function startCamera() {
+  stopCamera();
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: {
+        facingMode: { ideal: facing },
+        width:  { ideal: 1280 },
+        height: { ideal: 720 },
+      },
+      audio: false,
+    });
+    video.srcObject = stream;
+    track = stream.getVideoTracks()[0];
+    await new Promise(res => video.onloadedmetadata = () => { video.play(); res(); });
+    resizeOverlay();
+  } catch (e) {
+    console.error(e);
+    errTitle.textContent = 'Camera unavailable';
+    errBody.textContent = (e && e.message) ? e.message :
+      'Check permissions. On iOS/Chrome the page must be served via HTTPS or localhost.';
+    errBox.classList.add('show');
+    splash.classList.add('hide');
+    throw e;
+  }
+}
+function stopCamera() {
+  if (stream) stream.getTracks().forEach(t => t.stop());
+  stream = null; track = null;
+}
+
+document.getElementById('btnFlip').addEventListener('click', async () => {
+  facing = (facing === 'environment') ? 'user' : 'environment';
+  await startCamera();
+});
+
+document.getElementById('btnTorch').addEventListener('click', async () => {
+  if (!track) return;
+  const caps = track.getCapabilities && track.getCapabilities();
+  if (!caps || !caps.torch) { flashToast('Torch not supported'); return; }
+  const settings = track.getSettings();
+  try { await track.applyConstraints({ advanced: [{ torch: !settings.torch }] }); }
+  catch (e) { flashToast('Torch failed'); }
+});
+
+function resizeOverlay() {
+  const rect = video.getBoundingClientRect();
+  overlay.width  = rect.width  * window.devicePixelRatio;
+  overlay.height = rect.height * window.devicePixelRatio;
+  overlay.style.width  = rect.width + 'px';
+  overlay.style.height = rect.height + 'px';
+}
+window.addEventListener('resize', resizeOverlay);
+window.addEventListener('orientationchange', () => setTimeout(resizeOverlay, 300));
+
+// ── OpenCV loader ─────────────────────────────────────────────
+function loadOpenCV() {
+  return new Promise((resolve, reject) => {
+    if (window.cv && window.cv.Mat) return resolve();
+    const s = document.createElement('script');
+    s.async = true;
+    s.src = 'https://docs.opencv.org/4.x/opencv.js';
+    s.onerror = () => reject(new Error('Failed to load OpenCV.js'));
+    s.onload  = () => {
+      const wait = () => {
+        if (window.cv && window.cv.Mat) return resolve();
+        if (window.cv && typeof window.cv.then === 'function') {
+          window.cv.then(() => resolve()).catch(reject);
+          return;
+        }
+        if (window.cv && window.cv.onRuntimeInitialized !== undefined) {
+          window.cv.onRuntimeInitialized = () => resolve();
+          return;
+        }
+        setTimeout(wait, 60);
+      };
+      wait();
+    };
+    document.head.appendChild(s);
+  });
+}
+
+// ── Processing pipeline ───────────────────────────────────────
+let proc = null;  // hidden canvas for resized frames
+let pctx = null;
+let src, gray, blurred, edges, linesMat;
+let allocated = false;
+
+function allocMats(w, h) {
+  if (allocated && src.cols === w && src.rows === h) return;
+  freeMats();
+  src    = new cv.Mat(h, w, cv.CV_8UC4);
+  gray   = new cv.Mat(h, w, cv.CV_8UC1);
+  blurred= new cv.Mat(h, w, cv.CV_8UC1);
+  edges  = new cv.Mat(h, w, cv.CV_8UC1);
+  linesMat = new cv.Mat();
+  allocated = true;
+}
+function freeMats() {
+  if (!allocated) return;
+  [src, gray, blurred, edges, linesMat].forEach(m => { try { m.delete(); } catch {} });
+  allocated = false;
+}
+
+function ensureProcCanvas(w, h) {
+  if (!proc) { proc = document.createElement('canvas'); pctx = proc.getContext('2d', { willReadFrequently: true }); }
+  if (proc.width !== w || proc.height !== h) {
+    proc.width = w; proc.height = h;
+  }
+}
+
+// ── Tracker state ─────────────────────────────────────────────
+// Persistent line tracks with ID + EMA smoothing + coast-on-miss,
+// so tracking never flickers or loses lock during transient Hough dropouts.
+let tracks = [];       // {id,x1,y1,x2,y2,len,angleDeg, hits, missed, lastSeen, color}
+let nextTrackId = 1;
+let frameIndex = 0;
+
+function angleDelta(a, b) {
+  let d = Math.abs(a - b);
+  if (d > 90) d = 180 - d;
+  return d;
+}
+
+function perpDistance(track, line) {
+  // Perpendicular distance between midpoints along track's normal
+  const th = track.angleDeg * Math.PI/180;
+  const nx = -Math.sin(th), ny = Math.cos(th);
+  const mx1 = (track.x1+track.x2)/2, my1 = (track.y1+track.y2)/2;
+  const mx2 = (line.x1+line.x2)/2, my2 = (line.y1+line.y2)/2;
+  return Math.abs(nx*(mx2-mx1) + ny*(my2-my1));
+}
+
+// Align endpoints so (x1,y1) of `line` corresponds to (x1,y1) of `ref`.
+// Prevents EMA ping-pong when Hough returns endpoints in swapped order.
+function alignEndpoints(ref, line) {
+  const d1 = Math.hypot(line.x1-ref.x1, line.y1-ref.y1)
+           + Math.hypot(line.x2-ref.x2, line.y2-ref.y2);
+  const d2 = Math.hypot(line.x2-ref.x1, line.y2-ref.y1)
+           + Math.hypot(line.x1-ref.x2, line.y1-ref.y2);
+  if (d2 < d1) {
+    return { x1:line.x2, y1:line.y2, x2:line.x1, y2:line.y1,
+             len:line.len, angleDeg:line.angleDeg };
+  }
+  return line;
+}
+
+function updateTracks(detections) {
+  frameIndex++;
+  const aTol = params.matchAngleTol;
+  const dTol = params.matchDistTol;
+  const a = params.smoothAlpha;
+
+  // Greedy nearest match: for each track, find best detection
+  const detUsed = new Array(detections.length).fill(false);
+  for (const t of tracks) {
+    let bestJ = -1, bestScore = Infinity;
+    for (let j=0;j<detections.length;j++){
+      if (detUsed[j]) continue;
+      const d = detections[j];
+      const da = angleDelta(t.angleDeg, d.angleDeg);
+      if (da > aTol) continue;
+      const pd = perpDistance(t, d);
+      if (pd > dTol) continue;
+      // score weights angle deviation + perp distance + length mismatch
+      const score = pd + da*1.5 + Math.abs(t.len - d.len)*0.1;
+      if (score < bestScore) { bestScore = score; bestJ = j; }
+    }
+    if (bestJ >= 0) {
+      const raw = alignEndpoints(t, detections[bestJ]);
+      t.x1 = t.x1*(1-a) + raw.x1*a;
+      t.y1 = t.y1*(1-a) + raw.y1*a;
+      t.x2 = t.x2*(1-a) + raw.x2*a;
+      t.y2 = t.y2*(1-a) + raw.y2*a;
+      t.len = Math.hypot(t.x2-t.x1, t.y2-t.y1);
+      t.angleDeg = segAngleDeg(t.x1,t.y1,t.x2,t.y2);
+      t.hits++;
+      t.missed = 0;
+      t.lastSeen = frameIndex;
+      detUsed[bestJ] = true;
+    } else {
+      t.missed++;
+    }
+  }
+  // Drop stale tracks (coast budget exceeded)
+  tracks = tracks.filter(t => t.missed <= params.coastFrames);
+
+  // Spawn new tracks from unmatched detections (only if long enough to be meaningful)
+  for (let j=0;j<detections.length;j++){
+    if (detUsed[j]) continue;
+    const d = detections[j];
+    tracks.push({
+      id: nextTrackId++,
+      x1:d.x1, y1:d.y1, x2:d.x2, y2:d.y2,
+      len:d.len, angleDeg:d.angleDeg,
+      hits:1, missed:0, lastSeen:frameIndex,
+      color: `hsl(${(nextTrackId*47)%360} 90% 60%)`,
+    });
+  }
+  return tracks;
+}
+
+// Merge collinear Hough fragments: same angle, small perp distance,
+// endpoints near each other along line direction — extend into one segment.
+function stitchLines(lines, angleTol=5, perpTol=6) {
+  const used = new Array(lines.length).fill(false);
+  const out = [];
+  for (let i=0;i<lines.length;i++){
+    if (used[i]) continue;
+    let cur = { ...lines[i] };
+    let changed = true;
+    used[i] = true;
+    while (changed) {
+      changed = false;
+      for (let j=0;j<lines.length;j++){
+        if (used[j]) continue;
+        const b = lines[j];
+        if (angleDelta(cur.angleDeg, b.angleDeg) > angleTol) continue;
+        if (perpDistance(cur, b) > perpTol) continue;
+        // Project all 4 endpoints onto cur direction; keep extreme pair.
+        const th = cur.angleDeg*Math.PI/180;
+        const tx = Math.cos(th), ty = Math.sin(th);
+        const pts = [
+          {x:cur.x1,y:cur.y1}, {x:cur.x2,y:cur.y2},
+          {x:b.x1,y:b.y1},     {x:b.x2,y:b.y2},
+        ];
+        pts.forEach(p => p.t = tx*p.x + ty*p.y);
+        pts.sort((a,b)=>a.t-b.t);
+        const p0 = pts[0], p1 = pts[pts.length-1];
+        cur.x1 = p0.x; cur.y1 = p0.y; cur.x2 = p1.x; cur.y2 = p1.y;
+        cur.len = Math.hypot(p1.x-p0.x, p1.y-p0.y);
+        cur.angleDeg = segAngleDeg(cur.x1,cur.y1,cur.x2,cur.y2);
+        used[j] = true;
+        changed = true;
+      }
+    }
+    out.push(cur);
+  }
+  return out;
+}
+
+// Median of a Uint8 array (sampled) — for adaptive Canny
+function sampledMedian(u8, stride=8) {
+  const arr = [];
+  for (let i=0;i<u8.length;i+=stride) arr.push(u8[i]);
+  arr.sort((a,b)=>a-b);
+  return arr[arr.length>>1] || 0;
+}
+
+// Cluster parallel+nearby lines into single detections
+function clusterLines(lines, angleTol=8, distTol=18) {
+  // lines: array of {x1,y1,x2,y2,len,angleDeg}
+  const clusters = [];
+  const used = new Array(lines.length).fill(false);
+  for (let i=0;i<lines.length;i++){
+    if (used[i]) continue;
+    const cluster = [lines[i]];
+    used[i] = true;
+    for (let j=i+1;j<lines.length;j++){
+      if (used[j]) continue;
+      const a = lines[i], b = lines[j];
+      let da = Math.abs(a.angleDeg - b.angleDeg);
+      if (da > 90) da = 180 - da;
+      if (da > angleTol) continue;
+      // perpendicular distance between midpoints projected onto normal
+      const mx1 = (a.x1+a.x2)/2, my1 = (a.y1+a.y2)/2;
+      const mx2 = (b.x1+b.x2)/2, my2 = (b.y1+b.y2)/2;
+      const dx = mx2-mx1, dy = my2-my1;
+      const th = a.angleDeg * Math.PI/180;
+      // perpendicular component
+      const perp = Math.abs(-Math.sin(th)*dx + Math.cos(th)*dy);
+      if (perp > distTol) continue;
+      cluster.push(b); used[j] = true;
+    }
+    clusters.push(cluster);
+  }
+  return clusters;
+}
+
+function segAngleDeg(x1,y1,x2,y2) {
+  let a = Math.atan2(y2-y1, x2-x1) * 180/Math.PI;
+  if (a < 0) a += 180;
+  return a;
+}
+
+// Guitar heuristic: find ≥4 parallel long lines → strings; orthogonal short → nut/bridge
+function detectGuitar(allLines, W, H) {
+  if (allLines.length < 4) return null;
+  // Cluster by angle
+  const buckets = {};
+  allLines.forEach(l => {
+    const b = Math.round(l.angleDeg / 5) * 5;
+    (buckets[b] = buckets[b] || []).push(l);
+  });
+  let best = null;
+  Object.keys(buckets).forEach(k => {
+    const arr = buckets[k];
+    if (!best || arr.length > best.arr.length) best = { angle: +k, arr };
+  });
+  if (!best || best.arr.length < 4) return null;
+  // filter by length
+  const stringsRaw = best.arr.filter(l => l.len > Math.max(W,H)*0.35);
+  if (stringsRaw.length < 4) return null;
+  // Group by perpendicular offset to dedupe near-duplicates
+  const th = best.angle * Math.PI/180;
+  const nx = -Math.sin(th), ny = Math.cos(th);
+  const withOffset = stringsRaw.map(l => {
+    const mx=(l.x1+l.x2)/2, my=(l.y1+l.y2)/2;
+    return { l, offset: nx*mx + ny*my };
+  }).sort((a,b)=>a.offset-b.offset);
+  const unique = [];
+  withOffset.forEach(o => {
+    if (!unique.length || Math.abs(o.offset - unique[unique.length-1].offset) > 8) unique.push(o);
+  });
+  const strings = unique.map(u => u.l);
+  if (strings.length < 4) return null;
+
+  // Nut / bridge: lines roughly perpendicular to strings
+  const perpAngle = (best.angle + 90) % 180;
+  const crossbars = allLines.filter(l => {
+    let d = Math.abs(l.angleDeg - perpAngle);
+    if (d > 90) d = 180 - d;
+    return d < 15 && l.len > Math.max(W,H)*0.08;
+  });
+  // project endpoints of strings along string direction to find extents
+  const tx = Math.cos(th), ty = Math.sin(th);
+  let minT =  Infinity, maxT = -Infinity;
+  strings.forEach(l => {
+    const p1 = tx*l.x1 + ty*l.y1, p2 = tx*l.x2 + ty*l.y2;
+    minT = Math.min(minT, p1, p2); maxT = Math.max(maxT, p1, p2);
+  });
+  const span = maxT - minT;
+  let nut = null, bridge = null;
+  crossbars.forEach(l => {
+    const mx=(l.x1+l.x2)/2, my=(l.y1+l.y2)/2;
+    const t = tx*mx + ty*my;
+    const rel = (t - minT)/span;
+    if (rel < 0.25) {
+      if (!nut || l.len > nut.len) nut = l;
+    } else if (rel > 0.75) {
+      if (!bridge || l.len > bridge.len) bridge = l;
+    }
+  });
+  return { strings, nut, bridge, angle: best.angle };
+}
+
+// ── Draw ──────────────────────────────────────────────────────
+function drawOverlay(lines, W, H, guitar) {
+  const dpr = window.devicePixelRatio;
+  octx.setTransform(1,0,0,1,0,0);
+  octx.clearRect(0,0,overlay.width, overlay.height);
+  // Scale from processing dims to overlay dims
+  const sx = overlay.width / W, sy = overlay.height / H;
+
+  const mode = params.mode;
+
+  // Highlight strings/nut/bridge first (guitar mode)
+  if (mode === 'guitar' && guitar) {
+    octx.lineWidth = 4 * dpr;
+    octx.strokeStyle = '#6ab04c';
+    guitar.strings.forEach(l => {
+      octx.beginPath();
+      octx.moveTo(l.x1*sx, l.y1*sy);
+      octx.lineTo(l.x2*sx, l.y2*sy);
+      octx.stroke();
+    });
+    if (guitar.nut) {
+      octx.strokeStyle = '#f9ca24'; octx.lineWidth = 6*dpr;
+      const l = guitar.nut;
+      octx.beginPath(); octx.moveTo(l.x1*sx, l.y1*sy); octx.lineTo(l.x2*sx, l.y2*sy); octx.stroke();
+      drawLabel(l.x1*sx, l.y1*sy - 18*dpr, 'NUT', '#f9ca24');
+    }
+    if (guitar.bridge) {
+      octx.strokeStyle = '#22d3ee'; octx.lineWidth = 6*dpr;
+      const l = guitar.bridge;
+      octx.beginPath(); octx.moveTo(l.x1*sx, l.y1*sy); octx.lineTo(l.x2*sx, l.y2*sy); octx.stroke();
+      drawLabel(l.x1*sx, l.y1*sy - 18*dpr, 'BRIDGE', '#22d3ee');
+    }
+    return;
+  }
+
+  // All / Pencil-like
+  let filtered = lines;
+  if (mode === 'pencil') {
+    // keep only longest ~ top 6 with length > threshold
+    filtered = lines.filter(l => l.len > Math.max(W,H)*0.25)
+                    .sort((a,b)=>b.len-a.len).slice(0,8);
+  }
+
+  octx.lineWidth = 3 * dpr;
+  filtered.forEach((l,i) => {
+    // If this line is a track, use its persistent color and fade while coasting.
+    const color = l.color || `hsl(${(i*37)%360} 90% 60%)`;
+    const alpha = l.missed ? Math.max(0.35, 1 - l.missed/params.coastFrames) : 1;
+    octx.globalAlpha = alpha;
+    octx.strokeStyle = color;
+    octx.beginPath();
+    octx.moveTo(l.x1*sx, l.y1*sy);
+    octx.lineTo(l.x2*sx, l.y2*sy);
+    octx.stroke();
+  });
+  octx.globalAlpha = 1;
+
+  if (mode === 'pencil' && filtered.length) {
+    const l = filtered[0];
+    drawLabel((l.x1+l.x2)/2*sx, (l.y1+l.y2)/2*sy, 'ELONGATED', '#6c63ff');
+  }
+}
+function drawLabel(x, y, text, color) {
+  const dpr = window.devicePixelRatio;
+  octx.font = `${12*dpr}px -apple-system, system-ui, sans-serif`;
+  const w = octx.measureText(text).width + 10*dpr;
+  const h = 18*dpr;
+  octx.fillStyle = 'rgba(0,0,0,.7)';
+  octx.fillRect(x, y - h, w, h);
+  octx.fillStyle = color;
+  octx.fillRect(x, y - h, 3*dpr, h);
+  octx.fillStyle = '#fff';
+  octx.fillText(text, x + 6*dpr, y - 5*dpr);
+}
+
+// ── Main loop ─────────────────────────────────────────────────
+let lastTs = performance.now();
+let frames = 0, fpsAccum = 0;
+let running = false;
+
+function processFrame() {
+  if (!running) return;
+  if (video.readyState < 2) { requestAnimationFrame(processFrame); return; }
+
+  const vw = video.videoWidth, vh = video.videoHeight;
+  if (!vw || !vh) { requestAnimationFrame(processFrame); return; }
+
+  // Downscale to param-controlled height
+  const targetH = params.procHeight;
+  const targetW = Math.round(vw * targetH / vh);
+  ensureProcCanvas(targetW, targetH);
+  pctx.drawImage(video, 0, 0, targetW, targetH);
+
+  try {
+    allocMats(targetW, targetH);
+    const img = pctx.getImageData(0, 0, targetW, targetH);
+    src.data.set(img.data);
+
+    cv.cvtColor(src, gray, cv.COLOR_RGBA2GRAY);
+    cv.GaussianBlur(gray, blurred, new cv.Size(5,5), 0);
+
+    // Adaptive Canny thresholds based on frame median (robust to lighting)
+    let loT = params.cannyLo, hiT = params.cannyHi;
+    if (params.adaptive) {
+      const med = sampledMedian(blurred.data, 16);
+      loT = Math.max(10, Math.floor(0.66 * med));
+      hiT = Math.min(300, Math.floor(1.33 * med));
+      if (hiT - loT < 30) hiT = loT + 30;
+    }
+    cv.Canny(blurred, edges, loT, hiT, 3, false);
+    // Probabilistic Hough
+    cv.HoughLinesP(edges, linesMat, 1, Math.PI/180,
+                   params.houghThr, params.minLen, params.maxGap);
+
+    const lines = [];
+    const N = linesMat.rows;
+    for (let i=0;i<N;i++){
+      const x1 = linesMat.data32S[i*4+0];
+      const y1 = linesMat.data32S[i*4+1];
+      const x2 = linesMat.data32S[i*4+2];
+      const y2 = linesMat.data32S[i*4+3];
+      const len = Math.hypot(x2-x1, y2-y1);
+      lines.push({ x1,y1,x2,y2, len, angleDeg: segAngleDeg(x1,y1,x2,y2) });
+    }
+
+    // Stitch collinear fragments, then cluster near-duplicates.
+    const stitched = stitchLines(lines, 5, 6);
+    const clusters = clusterLines(stitched, 6, 14);
+    const merged = clusters.map(c => c.reduce((a,b)=> b.len > a.len ? b : a));
+
+    // Temporal tracker: stabilises endpoints, persists through Hough dropouts.
+    const liveTracks = updateTracks(merged);
+    // Render-eligible tracks: confirmed (enough hits) so single-frame noise is ignored.
+    const stable = liveTracks.filter(t => t.hits >= params.minTrackHits);
+
+    // Guitar detection runs on stable tracks for consistent output.
+    let guitar = null;
+    if (params.mode === 'guitar') {
+      guitar = detectGuitar(stable, targetW, targetH);
+    }
+
+    resizeOverlay();
+    drawOverlay(stable, targetW, targetH, guitar);
+
+    // Counts
+    cLines.textContent = stable.length;
+    if (guitar) {
+      cStrings.textContent = guitar.strings.length;
+      cNut.textContent = guitar.nut ? '✓' : '–';
+      cBridge.textContent = guitar.bridge ? '✓' : '–';
+    } else {
+      cStrings.textContent = '0';
+      cNut.textContent = '–';
+      cBridge.textContent = '–';
+    }
+
+    // FPS
+    const now = performance.now();
+    const dt = now - lastTs; lastTs = now;
+    fpsAccum += dt; frames++;
+    if (fpsAccum > 500) {
+      const fps = 1000 * frames / fpsAccum;
+      fpsEl.textContent = fps.toFixed(1);
+      frames = 0; fpsAccum = 0;
+    }
+  } catch (e) {
+    console.error('frame error', e);
+  }
+  requestAnimationFrame(processFrame);
+}
+
+// ── Snapshot ──────────────────────────────────────────────────
+document.getElementById('btnSnap').addEventListener('click', () => {
+  const w = video.videoWidth, h = video.videoHeight;
+  if (!w) return;
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  const cx = c.getContext('2d');
+  cx.drawImage(video, 0, 0, w, h);
+  // Overlay scaled to match full frame
+  cx.drawImage(overlay, 0, 0, w, h);
+  flashEl.classList.remove('trigger'); void flashEl.offsetWidth; flashEl.classList.add('trigger');
+  c.toBlob(blob => {
+    if (!blob) return;
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `detection-${Date.now()}.png`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(()=>URL.revokeObjectURL(url), 2000);
+  }, 'image/png');
+});
+
+// ── Init ─────────────────────────────────────────────────────
+(async () => {
+  try {
+    splashMsg.textContent = 'Requesting camera…';
+    statusText.textContent = 'Camera';
+    await startCamera();
+    splashMsg.textContent = 'Loading OpenCV.js (~8 MB, cached after first load)…';
+    statusText.textContent = 'OpenCV';
+    await loadOpenCV();
+    statusText.textContent = 'Live';
+    statusBadge.classList.remove('loading');
+    statusBadge.classList.add('live');
+    splash.classList.add('hide');
+    running = true;
+    requestAnimationFrame(processFrame);
+  } catch (e) {
+    console.error(e);
+    splash.classList.add('hide');
+  }
+})();
+
+// Service worker
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('./sw.js').catch(()=>{});
+}
+
+function flashToast(m){ statusText.textContent = m; setTimeout(()=>statusText.textContent='Live', 1400); }
+</script>
+</body>
+</html>
